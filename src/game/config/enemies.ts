@@ -5,6 +5,7 @@ export type EnemyConfig = {
   hp: number;
   speed: number;
   contactDamage: number;
+  xpReward: number;
   money: number;
   color: number;
   radius: number;
@@ -16,6 +17,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     hp: 10,
     speed: 90,
     contactDamage: 6,
+    xpReward: 10,
     money: 1,
     color: 0xff6f61,
     radius: 12
@@ -25,6 +27,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     hp: 15,
     speed: 145,
     contactDamage: 9,
+    xpReward: 16,
     money: 2,
     color: 0xff9f43,
     radius: 12
@@ -34,6 +37,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     hp: 20,
     speed: 78,
     contactDamage: 12,
+    xpReward: 24,
     money: 3,
     color: 0xb2c1d9,
     radius: 13
@@ -43,6 +47,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     hp: 580,
     speed: 74,
     contactDamage: 18,
+    xpReward: 320,
     money: 30,
     color: 0xdb4f9a,
     radius: 30

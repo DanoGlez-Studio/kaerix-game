@@ -34,6 +34,10 @@ export class ArenaScene extends Phaser.Scene {
     hp: 25,
     maxHp: 25,
     speed: 220,
+    level: 1,
+    xp: 0,
+    nextLevelXp: 45,
+    damageMultiplier: 1,
     money: 0
   };
 
@@ -51,6 +55,8 @@ export class ArenaScene extends Phaser.Scene {
   private hpLabel!: Phaser.GameObjects.Text;
   private timerLabel!: Phaser.GameObjects.Text;
   private enemiesLabel!: Phaser.GameObjects.Text;
+  private levelLabel!: Phaser.GameObjects.Text;
+  private xpLabel!: Phaser.GameObjects.Text;
   private moneyLabel!: Phaser.GameObjects.Text;
   private weaponLabel!: Phaser.GameObjects.Text;
   private statusLabel!: Phaser.GameObjects.Text;
@@ -70,6 +76,7 @@ export class ArenaScene extends Phaser.Scene {
 
     this.roundStartMs = this.time.now;
     this.roundDurationMs = getRoundDurationMs(this.roundNumber);
+    this.playerState.nextLevelXp = this.getNextLevelXp(this.playerState.level);
     this.nextSpawnMs = this.time.now + 300;
     this.nextShotMs = this.time.now + 250;
   }
@@ -182,8 +189,10 @@ export class ArenaScene extends Phaser.Scene {
     this.hpLabel = this.add.text(14, 34, "HP: 25 / 25", baseStyle).setDepth(5);
     this.timerLabel = this.add.text(14, 58, "Timer: 25.0s", baseStyle).setDepth(5);
     this.enemiesLabel = this.add.text(14, 82, "Enemies: 0", baseStyle).setDepth(5);
-    this.moneyLabel = this.add.text(14, 106, "Money: 0", baseStyle).setDepth(5);
-    this.weaponLabel = this.add.text(14, 130, "Weapon: Basic (1/2/3)", baseStyle).setDepth(5);
+    this.levelLabel = this.add.text(14, 106, "Level: 1", baseStyle).setDepth(5);
+    this.xpLabel = this.add.text(14, 130, "XP: 0 / 45", baseStyle).setDepth(5);
+    this.moneyLabel = this.add.text(14, 154, "Money: 0", baseStyle).setDepth(5);
+    this.weaponLabel = this.add.text(14, 178, "Weapon: Basic (1/2/3)", baseStyle).setDepth(5);
 
     this.statusLabel = this.add
       .text(WORLD_WIDTH / 2, WORLD_HEIGHT / 2 - 18, "", {
@@ -386,6 +395,7 @@ export class ArenaScene extends Phaser.Scene {
     enemy.setData("maxHp", config.hp);
     enemy.setData("speed", config.speed);
     enemy.setData("contactDamage", config.contactDamage);
+    enemy.setData("xpReward", config.xpReward);
     enemy.setData("money", config.money);
     enemy.setCollideWorldBounds(false);
 
@@ -444,7 +454,8 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
-    projectile.setData("damage", weapon.damage);
+    const weaponDamage = Math.round(weapon.damage * this.playerState.damageMultiplier);
+    projectile.setData("damage", weaponDamage);
 
     this.physics.moveToObject(projectile, target, weapon.projectileSpeed);
 
@@ -495,12 +506,49 @@ export class ArenaScene extends Phaser.Scene {
 
   private handleEnemyKilled(enemy: Phaser.Physics.Arcade.Sprite): void {
     const money = (enemy.getData("money") as number) ?? 1;
+    const xpReward = (enemy.getData("xpReward") as number) ?? 10;
     this.spawnMoney(enemy.x, enemy.y, money);
     enemy.destroy();
+    this.grantXp(xpReward);
 
     if (this.isBossPhase && this.enemies.countActive(true) === 0) {
       this.endRun("Victory");
     }
+  }
+
+  private grantXp(amount: number): void {
+    this.playerState.xp += amount;
+
+    while (this.playerState.xp >= this.playerState.nextLevelXp) {
+      this.playerState.xp -= this.playerState.nextLevelXp;
+      this.levelUpPlayer();
+      this.playerState.nextLevelXp = this.getNextLevelXp(this.playerState.level);
+    }
+  }
+
+  private levelUpPlayer(): void {
+    this.playerState.level += 1;
+    this.playerState.maxHp += 3;
+    this.playerState.hp = this.playerState.maxHp;
+    this.playerState.speed += 4;
+    this.playerState.damageMultiplier += 0.08;
+    this.player.setData("lastDamageAt", 0);
+
+    this.statusLabel
+      .setText(`Level ${this.playerState.level}`)
+      .setColor("#88f8c2")
+      .setVisible(true)
+      .setAlpha(1);
+
+    this.time.delayedCall(700, () => {
+      if (this.player.active) {
+        this.statusLabel.setVisible(false);
+      }
+    });
+  }
+
+  private getNextLevelXp(level: number): number {
+    return Math.round(40 + level * 18 + level * level * 2.5);
   }
 
   private spawnMoney(x: number, y: number, value: number): void {
@@ -665,6 +713,13 @@ export class ArenaScene extends Phaser.Scene {
       this.isBossPhase = false;
       this.isRoundTransition = false;
       this.playerState.hp = this.playerState.maxHp;
+      this.playerState.level = 1;
+      this.playerState.xp = 0;
+      this.playerState.nextLevelXp = this.getNextLevelXp(1);
+      this.playerState.damageMultiplier = 1;
+      this.playerState.speed = 220;
+      this.playerState.maxHp = 25;
+      this.playerState.hp = this.playerState.maxHp;
       this.playerState.money = 0;
       this.scene.restart();
     });
@@ -679,7 +734,10 @@ export class ArenaScene extends Phaser.Scene {
     this.hpLabel.setText(`HP: ${this.playerState.hp} / ${this.playerState.maxHp}`);
     this.timerLabel.setText(this.isBossPhase ? "Timer: Boss phase" : `Timer: ${remainingSec}s`);
     this.enemiesLabel.setText(`Enemies: ${this.enemies.countActive(true)}`);
+    this.levelLabel.setText(`Level: ${this.playerState.level}`);
+    this.xpLabel.setText(`XP: ${this.playerState.xp} / ${this.playerState.nextLevelXp}`);
     this.moneyLabel.setText(`Money: ${this.playerState.money}`);
-    this.weaponLabel.setText(`Weapon: ${weapon.label} (DMG ${weapon.damage}) - Keys 1/2/3`);
+    const weaponDamage = Math.round(weapon.damage * this.playerState.damageMultiplier);
+    this.weaponLabel.setText(`Weapon: ${weapon.label} (DMG ${weaponDamage}) - Keys 1/2/3`);
   }
 }
