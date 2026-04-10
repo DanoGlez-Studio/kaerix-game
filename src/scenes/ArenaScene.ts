@@ -6,11 +6,13 @@ type PlayerState = {
   speed: number;
   damage: number;
   fireRateMs: number;
+  money: number;
 };
 
 const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const WAVE_DURATION_MS = 30_000;
+const SPAWN_WARNING_MS = 520;
 
 export class ArenaScene extends Phaser.Scene {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -24,13 +26,15 @@ export class ArenaScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
   private enemies!: Phaser.Physics.Arcade.Group;
   private projectiles!: Phaser.Physics.Arcade.Group;
+  private moneyDrops!: Phaser.Physics.Arcade.Group;
 
   private playerState: PlayerState = {
     hp: 100,
     maxHp: 100,
     speed: 220,
     damage: 20,
-    fireRateMs: 320
+    fireRateMs: 320,
+    money: 0
   };
 
   private waveStartMs = 0;
@@ -40,6 +44,7 @@ export class ArenaScene extends Phaser.Scene {
   private hpLabel!: Phaser.GameObjects.Text;
   private timerLabel!: Phaser.GameObjects.Text;
   private enemiesLabel!: Phaser.GameObjects.Text;
+  private moneyLabel!: Phaser.GameObjects.Text;
   private statusLabel!: Phaser.GameObjects.Text;
 
   constructor() {
@@ -115,6 +120,11 @@ export class ArenaScene extends Phaser.Scene {
       maxSize: 250,
       runChildUpdate: true
     });
+
+    this.moneyDrops = this.physics.add.group({
+      classType: Phaser.Physics.Arcade.Image,
+      maxSize: 350
+    });
   }
 
   private createInput(): void {
@@ -148,6 +158,7 @@ export class ArenaScene extends Phaser.Scene {
     this.hpLabel = this.add.text(14, 10, "HP: 100 / 100", baseStyle).setDepth(5);
     this.timerLabel = this.add.text(14, 34, "Wave: 30.0s", baseStyle).setDepth(5);
     this.enemiesLabel = this.add.text(14, 58, "Enemies: 0", baseStyle).setDepth(5);
+    this.moneyLabel = this.add.text(14, 82, "Money: 0", baseStyle).setDepth(5);
 
     this.statusLabel = this.add
       .text(WORLD_WIDTH / 2, WORLD_HEIGHT / 2 - 18, "", {
@@ -163,12 +174,25 @@ export class ArenaScene extends Phaser.Scene {
 
   private configureCollisions(): void {
     this.physics.add.overlap(this.projectiles, this.enemies, (projectile, enemy) => {
+      if (!projectile.active || !enemy.active) {
+        return;
+      }
+
       projectile.destroy();
-      enemy.destroy();
+      this.handleEnemyKilled(enemy as Phaser.Physics.Arcade.Sprite);
     });
 
     this.physics.add.overlap(this.player, this.enemies, () => {
       this.applyContactDamage();
+    });
+
+    this.physics.add.overlap(this.player, this.moneyDrops, (_, money) => {
+      if (!money.active) {
+        return;
+      }
+
+      money.destroy();
+      this.playerState.money += 1;
     });
   }
 
@@ -206,15 +230,47 @@ export class ArenaScene extends Phaser.Scene {
     const spawnEveryMs = Phaser.Math.Linear(760, 260, elapsedRatio);
     this.nextSpawnMs = this.time.now + spawnEveryMs;
 
-    const enemy = this.spawnEnemy();
-    if (!enemy) {
-      return;
-    }
-
-    this.physics.moveToObject(enemy, this.player, 70 + 80 * elapsedRatio);
+    const spawnPoint = this.randomSpawnPointOutsidePlayerView();
+    this.showSpawnWarning(spawnPoint);
   }
 
-  private spawnEnemy(): Phaser.Physics.Arcade.Sprite | null {
+  private showSpawnWarning(spawnPoint: Phaser.Math.Vector2): void {
+    const marker = this.add
+      .text(spawnPoint.x, spawnPoint.y, "X", {
+        color: "#ff7d73",
+        fontSize: "30px",
+        fontStyle: "700",
+        fontFamily: "Space Grotesk, sans-serif"
+      })
+      .setOrigin(0.5)
+      .setDepth(5);
+
+    this.tweens.add({
+      targets: marker,
+      alpha: 0.2,
+      duration: 170,
+      yoyo: true,
+      repeat: 2
+    });
+
+    this.time.delayedCall(SPAWN_WARNING_MS, () => {
+      marker.destroy();
+
+      if (!this.player.active) {
+        return;
+      }
+
+      const enemy = this.spawnEnemy(spawnPoint);
+      if (!enemy) {
+        return;
+      }
+
+      const elapsedRatio = Phaser.Math.Clamp((this.time.now - this.waveStartMs) / WAVE_DURATION_MS, 0, 1);
+      this.physics.moveToObject(enemy, this.player, 70 + 80 * elapsedRatio);
+    });
+  }
+
+  private spawnEnemy(spawn: Phaser.Math.Vector2): Phaser.Physics.Arcade.Sprite | null {
     const textureKey = "enemy-circle";
 
     if (!this.textures.exists(textureKey)) {
@@ -225,11 +281,10 @@ export class ArenaScene extends Phaser.Scene {
       g.destroy();
     }
 
-    const spawn = this.randomSpawnPointOutsidePlayerView();
     const enemy = this.enemies.create(spawn.x, spawn.y, textureKey) as Phaser.Physics.Arcade.Sprite | null;
 
     if (!enemy) {
-      return null;
+      return;
     }
 
     enemy.setData("createdAt", this.time.now);
@@ -239,19 +294,62 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private randomSpawnPointOutsidePlayerView(): Phaser.Math.Vector2 {
-    const margin = 30;
+    const margin = 28;
     const side = Phaser.Math.Between(0, 3);
 
     switch (side) {
       case 0:
-        return new Phaser.Math.Vector2(Phaser.Math.Between(0, WORLD_WIDTH), -margin);
+        return new Phaser.Math.Vector2(Phaser.Math.Between(margin, WORLD_WIDTH - margin), margin);
       case 1:
-        return new Phaser.Math.Vector2(WORLD_WIDTH + margin, Phaser.Math.Between(0, WORLD_HEIGHT));
+        return new Phaser.Math.Vector2(
+          WORLD_WIDTH - margin,
+          Phaser.Math.Between(margin, WORLD_HEIGHT - margin)
+        );
       case 2:
-        return new Phaser.Math.Vector2(Phaser.Math.Between(0, WORLD_WIDTH), WORLD_HEIGHT + margin);
+        return new Phaser.Math.Vector2(
+          Phaser.Math.Between(margin, WORLD_WIDTH - margin),
+          WORLD_HEIGHT - margin
+        );
       default:
-        return new Phaser.Math.Vector2(-margin, Phaser.Math.Between(0, WORLD_HEIGHT));
+        return new Phaser.Math.Vector2(margin, Phaser.Math.Between(margin, WORLD_HEIGHT - margin));
     }
+  }
+
+  private handleEnemyKilled(enemy: Phaser.Physics.Arcade.Sprite): void {
+    this.spawnMoney(enemy.x, enemy.y);
+    enemy.destroy();
+  }
+
+  private spawnMoney(x: number, y: number): void {
+    const moneyTexture = "money-dot";
+    if (!this.textures.exists(moneyTexture)) {
+      const g = this.add.graphics();
+      g.fillStyle(0x5df08f, 1);
+      g.fillCircle(6, 6, 6);
+      g.generateTexture(moneyTexture, 12, 12);
+      g.destroy();
+    }
+
+    const money = this.moneyDrops.create(x, y, moneyTexture) as Phaser.Physics.Arcade.Image | null;
+    if (!money) {
+      return;
+    }
+
+    money.setDepth(4);
+
+    this.tweens.add({
+      targets: money,
+      scale: { from: 0.8, to: 1.15 },
+      duration: 420,
+      yoyo: true,
+      repeat: -1
+    });
+
+    this.time.delayedCall(8_000, () => {
+      if (money.active) {
+        money.destroy();
+      }
+    });
   }
 
   private handlePlayerAutoAttack(): void {
@@ -372,8 +470,9 @@ export class ArenaScene extends Phaser.Scene {
     this.statusLabel.setText(label).setVisible(true);
 
     this.time.delayedCall(1800, () => {
-      this.scene.restart();
       this.playerState.hp = this.playerState.maxHp;
+      this.playerState.money = 0;
+      this.scene.restart();
     });
   }
 
@@ -384,5 +483,6 @@ export class ArenaScene extends Phaser.Scene {
     this.hpLabel.setText(`HP: ${this.playerState.hp} / ${this.playerState.maxHp}`);
     this.timerLabel.setText(`Wave: ${remainingSec}s`);
     this.enemiesLabel.setText(`Enemies: ${this.enemies.countActive(true)}`);
+    this.moneyLabel.setText(`Money: ${this.playerState.money}`);
   }
 }
