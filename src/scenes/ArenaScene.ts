@@ -1,100 +1,9 @@
 import Phaser from "phaser";
-
-type PlayerState = {
-  hp: number;
-  maxHp: number;
-  speed: number;
-  money: number;
-};
-
-type WeaponId = "basic" | "rapid" | "heavy";
-
-type WeaponConfig = {
-  id: WeaponId;
-  label: string;
-  damage: number;
-  fireRateMs: number;
-  projectileSpeed: number;
-  color: number;
-};
-
-type EnemyKind = "base" | "sprinter" | "armored" | "boss";
-
-type EnemyConfig = {
-  kind: EnemyKind;
-  hp: number;
-  speed: number;
-  money: number;
-  color: number;
-  radius: number;
-};
-
-const WORLD_WIDTH = 960;
-const WORLD_HEIGHT = 540;
-const MAX_ROUND = 25;
-const SPAWN_WARNING_MS = 520;
-
-const WEAPONS: Record<WeaponId, WeaponConfig> = {
-  basic: {
-    id: "basic",
-    label: "Basic",
-    damage: 10,
-    fireRateMs: 320,
-    projectileSpeed: 420,
-    color: 0xd5fff3
-  },
-  rapid: {
-    id: "rapid",
-    label: "Rapid",
-    damage: 7,
-    fireRateMs: 200,
-    projectileSpeed: 500,
-    color: 0xffd37d
-  },
-  heavy: {
-    id: "heavy",
-    label: "Heavy",
-    damage: 16,
-    fireRateMs: 520,
-    projectileSpeed: 360,
-    color: 0xff9f91
-  }
-};
-
-const ENEMIES: Record<EnemyKind, EnemyConfig> = {
-  base: {
-    kind: "base",
-    hp: 10,
-    speed: 90,
-    money: 1,
-    color: 0xff6f61,
-    radius: 12
-  },
-  sprinter: {
-    kind: "sprinter",
-    hp: 15,
-    speed: 145,
-    money: 2,
-    color: 0xff9f43,
-    radius: 12
-  },
-  armored: {
-    kind: "armored",
-    hp: 20,
-    speed: 78,
-    money: 3,
-    color: 0xb2c1d9,
-    radius: 13
-  },
-  boss: {
-    kind: "boss",
-    hp: 580,
-    speed: 74,
-    money: 30,
-    color: 0xdb4f9a,
-    radius: 30
-  }
-};
+import { ENEMIES, pickEnemyKindForRound, type EnemyKind } from "../game/config/enemies";
+import { MAX_ROUND, SPAWN_WARNING_MS, getRoundDurationMs } from "../game/config/rounds";
+import { WEAPONS, type WeaponId } from "../game/config/weapons";
+import { WORLD_HEIGHT, WORLD_WIDTH } from "../game/config/world";
+import type { PlayerState } from "../game/types/player";
 
 export class ArenaScene extends Phaser.Scene {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -154,7 +63,7 @@ export class ArenaScene extends Phaser.Scene {
     this.configureCollisions();
 
     this.roundStartMs = this.time.now;
-    this.roundDurationMs = this.getRoundDurationMs(this.roundNumber);
+    this.roundDurationMs = getRoundDurationMs(this.roundNumber);
     this.nextSpawnMs = this.time.now + 300;
     this.nextShotMs = this.time.now + 250;
   }
@@ -284,6 +193,37 @@ export class ArenaScene extends Phaser.Scene {
     this.enemyHealthBars = this.add.graphics().setDepth(7);
   }
 
+  private configureCollisions(): void {
+    this.physics.add.overlap(this.projectiles, this.enemies, (projectile, enemy) => {
+      const bullet = projectile as Phaser.Physics.Arcade.Image;
+      const foe = enemy as Phaser.Physics.Arcade.Sprite;
+
+      if (!bullet.active || !foe.active) {
+        return;
+      }
+
+      const damage = (bullet.getData("damage") as number) ?? WEAPONS.basic.damage;
+      bullet.destroy();
+      this.applyDamageToEnemy(foe, damage);
+    });
+
+    this.physics.add.overlap(this.player, this.enemies, () => {
+      this.applyContactDamage();
+    });
+
+    this.physics.add.overlap(this.player, this.moneyDrops, (_, money) => {
+      const pickup = money as Phaser.Physics.Arcade.Image;
+
+      if (!pickup.active) {
+        return;
+      }
+
+      const value = (pickup.getData("value") as number) ?? 1;
+      pickup.destroy();
+      this.playerState.money += value;
+    });
+  }
+
   private drawEnemyHealthBars(): void {
     this.enemyHealthBars.clear();
 
@@ -315,37 +255,6 @@ export class ArenaScene extends Phaser.Scene {
       this.enemyHealthBars.fillStyle(0x5df08f, 1);
       this.enemyHealthBars.fillRect(x + 1, y + 1, (barWidth - 2) * ratio, barHeight - 2);
     }
-  }
-
-  private configureCollisions(): void {
-    this.physics.add.overlap(this.projectiles, this.enemies, (projectile, enemy) => {
-      const bullet = projectile as Phaser.Physics.Arcade.Image;
-      const foe = enemy as Phaser.Physics.Arcade.Sprite;
-
-      if (!bullet.active || !foe.active) {
-        return;
-      }
-
-      const damage = (bullet.getData("damage") as number) ?? WEAPONS.basic.damage;
-      bullet.destroy();
-      this.applyDamageToEnemy(foe, damage);
-    });
-
-    this.physics.add.overlap(this.player, this.enemies, () => {
-      this.applyContactDamage();
-    });
-
-    this.physics.add.overlap(this.player, this.moneyDrops, (_, money) => {
-      const pickup = money as Phaser.Physics.Arcade.Image;
-
-      if (!pickup.active) {
-        return;
-      }
-
-      const value = (pickup.getData("value") as number) ?? 1;
-      pickup.destroy();
-      this.playerState.money += value;
-    });
   }
 
   private handleWeaponSwitch(): void {
@@ -406,7 +315,7 @@ export class ArenaScene extends Phaser.Scene {
     this.nextSpawnMs = this.time.now + spawnEveryMs;
 
     const spawnPoint = this.randomSpawnPointInsideArena();
-    const enemyKind = this.pickEnemyKindForRound();
+    const enemyKind = pickEnemyKindForRound(this.roundNumber);
     this.showSpawnWarning(spawnPoint, enemyKind);
   }
 
@@ -480,26 +389,6 @@ export class ArenaScene extends Phaser.Scene {
     enemy.setCollideWorldBounds(false);
 
     return enemy;
-  }
-
-  private pickEnemyKindForRound(): EnemyKind {
-    const round = this.roundNumber;
-
-    if (round < 4) {
-      return "base";
-    }
-
-    const roll = Math.random();
-    const sprinterChance = Math.min(0.58, 0.12 + round * 0.02);
-    const armoredChance = Math.min(0.42, Math.max(0, (round - 5) * 0.018));
-
-    if (roll < armoredChance) {
-      return "armored";
-    }
-    if (roll < armoredChance + sprinterChance) {
-      return "sprinter";
-    }
-    return "base";
   }
 
   private randomSpawnPointInsideArena(): Phaser.Math.Vector2 {
@@ -727,7 +616,7 @@ export class ArenaScene extends Phaser.Scene {
     this.time.delayedCall(1_150, () => {
       this.statusLabel.setVisible(false);
       this.roundStartMs = this.time.now;
-      this.roundDurationMs = this.getRoundDurationMs(this.roundNumber);
+      this.roundDurationMs = getRoundDurationMs(this.roundNumber);
       this.nextSpawnMs = this.time.now + 260;
       this.isRoundTransition = false;
     });
@@ -756,10 +645,6 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
 
-  private getRoundDurationMs(round: number): number {
-    return 22_000 + Math.min(30_000, round * 1_250);
-  }
-
   private endRun(label: "Defeat" | "Victory"): void {
     this.player.disableBody(true, true);
     this.player.setActive(false).setVisible(false);
@@ -768,7 +653,7 @@ export class ArenaScene extends Phaser.Scene {
 
     this.time.delayedCall(1800, () => {
       this.roundNumber = 1;
-      this.roundDurationMs = this.getRoundDurationMs(1);
+      this.roundDurationMs = getRoundDurationMs(1);
       this.roundStartMs = this.time.now;
       this.isBossPhase = false;
       this.isRoundTransition = false;
