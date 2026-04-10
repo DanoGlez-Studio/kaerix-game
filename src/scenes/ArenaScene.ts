@@ -174,12 +174,15 @@ export class ArenaScene extends Phaser.Scene {
 
   private configureCollisions(): void {
     this.physics.add.overlap(this.projectiles, this.enemies, (projectile, enemy) => {
-      if (!projectile.active || !enemy.active) {
+      const bullet = projectile as Phaser.Physics.Arcade.Image;
+      const foe = enemy as Phaser.Physics.Arcade.Sprite;
+
+      if (!bullet.active || !foe.active) {
         return;
       }
 
-      projectile.destroy();
-      this.handleEnemyKilled(enemy as Phaser.Physics.Arcade.Sprite);
+      bullet.destroy();
+      this.handleEnemyKilled(foe);
     });
 
     this.physics.add.overlap(this.player, this.enemies, () => {
@@ -187,11 +190,13 @@ export class ArenaScene extends Phaser.Scene {
     });
 
     this.physics.add.overlap(this.player, this.moneyDrops, (_, money) => {
-      if (!money.active) {
+      const pickup = money as Phaser.Physics.Arcade.Image;
+
+      if (!pickup.active) {
         return;
       }
 
-      money.destroy();
+      pickup.destroy();
       this.playerState.money += 1;
     });
   }
@@ -284,7 +289,7 @@ export class ArenaScene extends Phaser.Scene {
     const enemy = this.enemies.create(spawn.x, spawn.y, textureKey) as Phaser.Physics.Arcade.Sprite | null;
 
     if (!enemy) {
-      return;
+      return null;
     }
 
     enemy.setData("createdAt", this.time.now);
