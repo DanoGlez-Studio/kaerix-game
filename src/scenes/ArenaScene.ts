@@ -1,6 +1,12 @@
 import Phaser from "phaser";
 import { ENEMIES, pickEnemyKindForRound, type EnemyKind } from "../game/config/enemies";
-import { MAX_ROUND, SPAWN_WARNING_MS, getRoundDurationMs } from "../game/config/rounds";
+import {
+  MAX_ROUND,
+  SPAWN_WARNING_MS,
+  getRoundDurationMs,
+  getSpawnBurstCount,
+  getSpawnIntervalMs
+} from "../game/config/rounds";
 import { WEAPONS, type WeaponId } from "../game/config/weapons";
 import { WORLD_HEIGHT, WORLD_WIDTH } from "../game/config/world";
 import type { PlayerState } from "../game/types/player";
@@ -25,8 +31,8 @@ export class ArenaScene extends Phaser.Scene {
   private moneyDrops!: Phaser.Physics.Arcade.Group;
 
   private playerState: PlayerState = {
-    hp: 100,
-    maxHp: 100,
+    hp: 25,
+    maxHp: 25,
     speed: 220,
     money: 0
   };
@@ -173,7 +179,7 @@ export class ArenaScene extends Phaser.Scene {
     };
 
     this.roundLabel = this.add.text(14, 10, "Round: 1 / 25", baseStyle).setDepth(5);
-    this.hpLabel = this.add.text(14, 34, "HP: 100 / 100", baseStyle).setDepth(5);
+    this.hpLabel = this.add.text(14, 34, "HP: 25 / 25", baseStyle).setDepth(5);
     this.timerLabel = this.add.text(14, 58, "Timer: 25.0s", baseStyle).setDepth(5);
     this.enemiesLabel = this.add.text(14, 82, "Enemies: 0", baseStyle).setDepth(5);
     this.moneyLabel = this.add.text(14, 106, "Money: 0", baseStyle).setDepth(5);
@@ -207,8 +213,9 @@ export class ArenaScene extends Phaser.Scene {
       this.applyDamageToEnemy(foe, damage);
     });
 
-    this.physics.add.overlap(this.player, this.enemies, () => {
-      this.applyContactDamage();
+    this.physics.add.overlap(this.player, this.enemies, (_, enemy) => {
+      const foe = enemy as Phaser.Physics.Arcade.Sprite;
+      this.applyContactDamage(foe);
     });
 
     this.physics.add.overlap(this.player, this.moneyDrops, (_, money) => {
@@ -301,22 +308,15 @@ export class ArenaScene extends Phaser.Scene {
 
     const elapsedRatio = Phaser.Math.Clamp((this.time.now - this.roundStartMs) / this.roundDurationMs, 0, 1);
     const remainingRatio = 1 - elapsedRatio;
-    const roundPressure = 1 + (this.roundNumber - 1) * 0.07;
-
-    let spawnEveryMs = Phaser.Math.Linear(760, 260, elapsedRatio) / roundPressure;
-    if (remainingRatio <= 0.22) {
-      spawnEveryMs *= 0.5;
-    }
-    if (remainingRatio <= 0.1) {
-      spawnEveryMs *= 0.65;
-    }
-
-    spawnEveryMs = Math.max(90, spawnEveryMs);
+    const spawnEveryMs = getSpawnIntervalMs(this.roundNumber, elapsedRatio);
+    const spawnBurst = getSpawnBurstCount(this.roundNumber, remainingRatio);
     this.nextSpawnMs = this.time.now + spawnEveryMs;
 
-    const spawnPoint = this.randomSpawnPointInsideArena();
-    const enemyKind = pickEnemyKindForRound(this.roundNumber);
-    this.showSpawnWarning(spawnPoint, enemyKind);
+    for (let i = 0; i < spawnBurst; i += 1) {
+      const spawnPoint = this.randomSpawnPointInsideArena();
+      const enemyKind = pickEnemyKindForRound(this.roundNumber);
+      this.showSpawnWarning(spawnPoint, enemyKind);
+    }
   }
 
   private showSpawnWarning(spawnPoint: Phaser.Math.Vector2, enemyKind: EnemyKind): void {
@@ -385,6 +385,7 @@ export class ArenaScene extends Phaser.Scene {
     enemy.setData("hp", config.hp);
     enemy.setData("maxHp", config.hp);
     enemy.setData("speed", config.speed);
+    enemy.setData("contactDamage", config.contactDamage);
     enemy.setData("money", config.money);
     enemy.setCollideWorldBounds(false);
 
@@ -535,8 +536,8 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
 
-  private applyContactDamage(): void {
-    if (!this.player.active) {
+  private applyContactDamage(enemy: Phaser.Physics.Arcade.Sprite): void {
+    if (!this.player.active || !enemy.active) {
       return;
     }
 
@@ -547,8 +548,10 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
+    const damage = (enemy.getData("contactDamage") as number) ?? 7;
+
     this.player.setData("lastDamageAt", now);
-    this.playerState.hp = Math.max(0, this.playerState.hp - 7);
+    this.playerState.hp = Math.max(0, this.playerState.hp - damage);
 
     this.tweens.add({
       targets: this.player,
@@ -601,6 +604,10 @@ export class ArenaScene extends Phaser.Scene {
     }
 
     this.enemies.clear(true, true);
+    this.moneyDrops.clear(true, true);
+    this.projectiles.clear(true, true);
+    this.playerState.hp = this.playerState.maxHp;
+    this.player.setData("lastDamageAt", 0);
 
     if (this.roundNumber === MAX_ROUND) {
       this.enterBossPhase();

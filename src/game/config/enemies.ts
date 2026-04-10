@@ -4,6 +4,7 @@ export type EnemyConfig = {
   kind: EnemyKind;
   hp: number;
   speed: number;
+  contactDamage: number;
   money: number;
   color: number;
   radius: number;
@@ -14,6 +15,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     kind: "base",
     hp: 10,
     speed: 90,
+    contactDamage: 6,
     money: 1,
     color: 0xff6f61,
     radius: 12
@@ -22,6 +24,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     kind: "sprinter",
     hp: 15,
     speed: 145,
+    contactDamage: 9,
     money: 2,
     color: 0xff9f43,
     radius: 12
@@ -30,6 +33,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     kind: "armored",
     hp: 20,
     speed: 78,
+    contactDamage: 12,
     money: 3,
     color: 0xb2c1d9,
     radius: 13
@@ -38,6 +42,7 @@ export const ENEMIES: Record<EnemyKind, EnemyConfig> = {
     kind: "boss",
     hp: 580,
     speed: 74,
+    contactDamage: 18,
     money: 30,
     color: 0xdb4f9a,
     radius: 30
@@ -50,13 +55,20 @@ export const pickEnemyKindForRound = (round: number): EnemyKind => {
   }
 
   const roll = Math.random();
-  const sprinterChance = Math.min(0.58, 0.12 + round * 0.02);
-  const armoredChance = Math.min(0.42, Math.max(0, (round - 5) * 0.018));
+  const sprinterChance = Math.min(0.5, 0.12 + round * 0.016);
+  let armoredChance = Math.min(0.65, Math.max(0, (round - 5) * 0.025));
 
-  if (roll < armoredChance) {
+  if (round >= 16) {
+    armoredChance = Math.max(armoredChance, 0.45);
+  }
+
+  const totalSpecialChance = Math.min(0.92, sprinterChance + armoredChance);
+  const normalizedArmoredChance = totalSpecialChance > 0 ? (armoredChance / (sprinterChance + armoredChance)) * totalSpecialChance : 0;
+
+  if (roll < normalizedArmoredChance) {
     return "armored";
   }
-  if (roll < armoredChance + sprinterChance) {
+  if (roll < totalSpecialChance) {
     return "sprinter";
   }
 
