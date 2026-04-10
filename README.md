@@ -48,6 +48,7 @@ Initial stack proposal:
 - TypeScript for safer iteration speed.
 - Vite for fast local dev and build pipeline.
 - Phaser or PixiJS for rendering/game-loop primitives.
+- Tailwind CSS for fast and consistent UI shell styling.
 - Vitest for unit testing.
 - ESLint + Prettier for consistency.
 

@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #app {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: "Space Grotesk", "Segoe UI", sans-serif;
+    color: #f3f1eb;
+    background: radial-gradient(circle at 12% 20%, #1f3042 0%, #111725 50%, #090d16 100%);
+    line-height: 1.4;
+    font-weight: 400;
+  }
+}
